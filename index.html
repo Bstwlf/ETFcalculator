@@ -1,0 +1,226 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f3f5f0">
+  <title>ETF-Vorsorge-Simulator</title>
+  <link rel="stylesheet" href="styles.css">
+  <script defer src="src/engine.js"></script>
+  <script defer src="src/storage.js"></script>
+  <script defer src="src/app.js"></script>
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <a class="brand" href="#start" aria-label="Zum Anfang">
+        <span class="brand-mark">↗</span>
+        <span>Vorsorge<span class="brand-light">klar</span></span>
+      </a>
+      <div class="topbar-actions">
+        <label class="saved-select-label" for="saved-scenarios">Szenario</label>
+        <select id="saved-scenarios" aria-label="Gespeichertes Szenario laden">
+          <option value="">Aktueller Entwurf</option>
+        </select>
+        <button id="save-scenario" class="button button-soft" type="button">Szenario speichern</button>
+        <button id="export-pdf" class="button button-primary" type="button"><span aria-hidden="true">↧</span> Als PDF exportieren</button>
+      </div>
+    </header>
+
+    <main id="start">
+      <section class="hero">
+        <div>
+          <p class="eyebrow"><span class="live-dot"></span> Ihr Vorsorgevergleich</p>
+          <h1>Was bleibt im Ruhestand<br><em>wirklich übrig?</em></h1>
+          <p class="hero-copy">Vergleichen Sie ein gefördertes Vorsorgedepot mit einem freien ETF-Depot. Ändern Sie Annahmen und sehen Sie direkt, wie sich Vermögen, Steuern und Nettoauszahlungen entwickeln.</p>
+        </div>
+        <div class="hero-note">
+          <div class="hero-note-icon">§</div>
+          <div><strong>Rechtsstand 2027</strong><span>Förderwerte nach Altersvorsorgereformgesetz</span></div>
+        </div>
+      </section>
+
+      <nav class="step-nav" aria-label="Simulationsmodule">
+        <a href="#profil"><span>01</span> Profil</a>
+        <a href="#kinder"><span>02</span> Kinder</a>
+        <a href="#parameter"><span>03</span> Annahmen</a>
+        <a href="#ergebnisse"><span>04</span> Ergebnisse</a>
+      </nav>
+
+      <div class="workspace">
+        <div class="main-column">
+          <section class="panel" id="profil">
+            <div class="section-heading">
+              <div><p class="eyebrow">Ihr Ausgangspunkt</p><h2>Persönliches Profil</h2></div>
+              <span class="section-number">01</span>
+            </div>
+            <div class="form-grid profile-grid">
+              <label class="field field-wide">Profilname
+                <input id="profile-name" type="text" autocomplete="name" maxlength="60" value="Mein Vorsorgeprofil">
+              </label>
+              <label class="field">Geburtsdatum
+                <input id="birth-date" type="date" required>
+              </label>
+              <div class="field computed-field"><span>Ihr aktuelles Alter</span><strong id="current-age">–</strong><small>automatisch berechnet</small></div>
+              <label class="field">Geplanter Rentenbeginn (Alter)
+                <div class="inline-control"><input id="retirement-age" type="number" min="55" max="75" step="1" value="67"><span>Jahre</span></div>
+              </label>
+              <label class="field">Geplanter Rentenbeginn (Datum)
+                <input id="retirement-date" type="date" required>
+              </label>
+              <label class="field">Auszahlung bis zum Alter
+                <div class="inline-control"><input id="end-age" type="number" min="60" max="110" step="1" value="90"><span>Jahre</span></div>
+              </label>
+            </div>
+            <div class="info-strip"><span class="info-icon">i</span><span>Das gesetzliche Regelalter ist eine Orientierung. Ihr gewünschter Rentenbeginn kann davon abweichen. Die Simulation rechnet mit ganzen Monaten bis zum ausgewählten Datum.</span></div>
+          </section>
+
+          <section class="panel" id="kinder">
+            <div class="section-heading">
+              <div><p class="eyebrow">Kinderzulage zuordnen</p><h2>Zugeordnete Kinder</h2></div>
+              <span class="section-number">02</span>
+            </div>
+            <p class="section-intro">Fügen Sie nur Kinder hinzu, deren Zulage diesem Vertrag zugerechnet werden soll. Kindergeldberechtigung und Zuordnung können sich ändern; prüfen Sie die angenommene Förderlaufzeit.</p>
+            <div id="children-list" class="children-list"></div>
+            <button id="add-child" class="button button-add" type="button"><span>＋</span> Kind hinzufügen</button>
+            <div class="info-strip"><span class="info-icon">i</span><span>Die Kinderzulage beträgt ab 2027 bis zu 300 € je Kind und Jahr. Voraussetzung ist ein Kindergeldanspruch im Beitragsjahr. Jede Kind-ID wird in diesem Szenario nur einmal gezählt.</span></div>
+          </section>
+
+          <section class="panel" id="parameter">
+            <div class="section-heading">
+              <div><p class="eyebrow">Was-wäre-wenn</p><h2>Finanzielle Annahmen</h2></div>
+              <span class="section-number">03</span>
+            </div>
+            <div class="assumption-list">
+              <div class="assumption-row">
+                <div class="assumption-label"><label for="monthly-contribution-number">Monatliche Sparrate</label><small>Eigenbeitrag in beide Depots</small></div>
+                <div class="range-control"><input id="monthly-contribution-range" data-range-for="monthly-contribution-number" type="range" min="0" max="570" step="10"><div class="number-with-unit"><input id="monthly-contribution-number" data-number-for="monthly-contribution-range" type="number" min="0" max="570" step="10"><span>€/Monat</span></div></div>
+              </div>
+              <div class="assumption-row">
+                <div class="assumption-label"><label for="return-number">Erwartete Bruttorendite</label><small>Nominal pro Jahr, vor Produktkosten</small></div>
+                <div class="range-control"><input id="return-range" data-range-for="return-number" type="range" min="-5" max="12" step="0.1"><div class="number-with-unit"><input id="return-number" data-number-for="return-range" type="number" min="-5" max="12" step="0.1"><span>% p.a.</span></div></div>
+              </div>
+              <div class="assumption-row">
+                <div class="assumption-label"><label for="cost-number">Jährliche Gesamtkosten</label><small>Als Renditeminderung für beide Depots</small></div>
+                <div class="range-control"><input id="cost-range" data-range-for="cost-number" type="range" min="0" max="2" step="0.05"><div class="number-with-unit"><input id="cost-number" data-number-for="cost-range" type="number" min="0" max="2" step="0.05"><span>% p.a.</span></div></div>
+              </div>
+              <div class="assumption-row">
+                <div class="assumption-label"><label for="retirement-tax-number">Persönlicher Steuersatz im Ruhestand</label><small>Vereinfachter effektiver Satz für geförderte Auszahlungen</small></div>
+                <div class="range-control"><input id="retirement-tax-range" data-range-for="retirement-tax-number" type="range" min="0" max="50" step="1"><div class="number-with-unit"><input id="retirement-tax-number" data-number-for="retirement-tax-range" type="number" min="0" max="50" step="1"><span>%</span></div></div>
+              </div>
+              <div class="assumption-row">
+                <div class="assumption-label"><label for="allowance-number">Noch verfügbarer Sparer-Pauschbetrag</label><small>Nur der Anteil, der diesem Depot zusteht</small></div>
+                <div class="range-control"><input id="allowance-range" data-range-for="allowance-number" type="range" min="0" max="2000" step="50"><div class="number-with-unit"><input id="allowance-number" data-number-for="allowance-range" type="number" min="0" max="2000" step="50"><span>€/Jahr</span></div></div>
+              </div>
+            </div>
+
+            <details class="advanced-settings">
+              <summary>Weitere Steuer- und Förderannahmen</summary>
+              <div class="form-grid advanced-grid">
+                <label class="field">Unmittelbar förderberechtigt
+                  <select id="direct-eligibility"><option value="yes">Ja, nach eigener Prüfung</option><option value="no">Nein / nicht angesetzt</option></select>
+                </label>
+                <label class="field">ETF-Typ
+                  <select id="fund-type"><option value="equity">Qualifizierender Aktienfonds (30 % Teilfreistellung)</option><option value="other">Sonstiger Fonds (keine Teilfreistellung angesetzt)</option></select>
+                </label>
+                <label class="field">Basiszins Vorabpauschale (Standard)
+                  <div class="inline-control"><input id="basis-rate" type="number" min="0" max="20" step="0.01"><span>% p.a.</span></div>
+                  <small>Amtlich für 2026: 3,20 %. Künftige Werte sind unbekannt.</small>
+                </label>
+                <label class="field">Einsteigerbonus verfügbar
+                  <select id="entrant-bonus"><option value="no">Nein / nicht angesetzt</option><option value="yes">Ja, Alter bei Anspruch unter 25</option></select>
+                </label>
+                <label class="field">Steuersatz für Günstigerprüfung (Schätzwert)
+                  <div class="inline-control"><input id="current-marginal-rate" type="number" min="0" max="60" step="1"><span>%</span></div>
+                </label>
+                <label class="check-field field-wide"><input id="use-tax-advantage" type="checkbox"><span>Vereinfachten Schätzwert für zusätzliche Steuerentlastung separat anzeigen</span></label>
+              </div>
+              <p class="advanced-note">Die Günstigerprüfung hängt vom Einkommen und der Veranlagung ab. Der Schätzwert wird nicht in das Vertragsvermögen eingerechnet.</p>
+            </details>
+          </section>
+        </div>
+
+        <aside class="side-column">
+          <div class="sticky-card">
+            <p class="eyebrow">Zentrale Förderregeln</p>
+            <h3>Ab Beitragsjahr 2027</h3>
+            <div class="rule-line"><span>Grundzulage</span><strong>bis 540 € / Jahr</strong></div>
+            <div class="rule-line"><span>Kinderzulage</span><strong>bis 300 € / Kind</strong></div>
+            <div class="rule-line"><span>Mindestbeitrag</span><strong>120 € / Jahr</strong></div>
+            <div class="rule-line"><span>ETF-Teilfreistellung</span><strong>30 %*</strong></div>
+            <p class="fine-print">* Für qualifizierende Aktienfonds. Förderrecht und steuerliche Umsetzung haben dokumentierte Vereinfachungen.</p>
+            <a class="text-link" href="docs/tax-model.md" target="_blank" rel="noreferrer">Rechenannahmen und Quellen ansehen <span>↗</span></a>
+          </div>
+          <div class="side-callout">
+            <span class="callout-mark">↗</span>
+            <p><strong>Jede Änderung rechnet sofort neu.</strong><br>Probieren Sie Rendite, Kosten und Rentensteuer aus und beobachten Sie die Gewinnschwelle.</p>
+          </div>
+        </aside>
+      </div>
+
+      <section class="results-section" id="ergebnisse">
+        <div class="section-heading results-heading">
+          <div><p class="eyebrow">Ihr direkter Vergleich</p><h2>Ergebnisübersicht</h2></div>
+          <div class="calculation-stamp"><span class="live-dot"></span> Live berechnet <span id="calculation-date"></span></div>
+        </div>
+        <div id="error-message" class="error-message" role="alert" hidden></div>
+        <div class="result-cards">
+          <article class="result-card funded-card">
+            <div class="result-card-top"><span class="model-icon funded-icon">+</span><span class="model-tag">MIT FÖRDERUNG</span></div>
+            <h3>Vorsorgedepot</h3>
+            <div class="main-result"><span>Depot zum Rentenbeginn</span><strong id="funded-retirement-value">–</strong></div>
+            <div class="result-divider"></div>
+            <div class="result-metric"><span>Monatliche Nettoauszahlung</span><strong id="funded-net-monthly">–</strong></div>
+            <div class="result-metric"><span>Restvermögen zum Endalter</span><strong id="funded-end-value">–</strong></div>
+            <div class="result-metric"><span>Steuern insgesamt</span><strong id="funded-tax">–</strong></div>
+          </article>
+          <article class="result-card free-card">
+            <div class="result-card-top"><span class="model-icon free-icon">↗</span><span class="model-tag">FREI INVESTIERT</span></div>
+            <h3>Privates ETF-Depot</h3>
+            <div class="main-result"><span>Depot zum Rentenbeginn</span><strong id="free-retirement-value">–</strong></div>
+            <div class="result-divider"></div>
+            <div class="result-metric"><span>Monatliche Nettoauszahlung</span><strong id="free-net-monthly">–</strong></div>
+            <div class="result-metric"><span>Restvermögen zum Endalter</span><strong id="free-end-value">–</strong></div>
+            <div class="result-metric"><span>Steuern insgesamt</span><strong id="free-tax">–</strong></div>
+          </article>
+        </div>
+
+        <div class="chart-grid">
+          <article class="panel chart-panel">
+            <div class="chart-title"><div><p class="eyebrow">Vermögensverlauf</p><h3>Depotwert über die Zeit</h3></div><div class="legend"><span><i class="legend-funded"></i>Vorsorgedepot</span><span><i class="legend-free"></i>ETF-Depot</span></div></div>
+            <div id="wealth-chart" class="chart-area" role="img" aria-label="Diagramm der Depotwerte über die gesamte Laufzeit"></div>
+          </article>
+          <article class="panel income-panel">
+            <div><p class="eyebrow">Netto im Ruhestand</p><h3>Monatliches Zusatzeinkommen</h3></div>
+            <div class="income-bars">
+              <div class="income-bar-row"><span>Vorsorgedepot</span><div class="bar-track"><div id="funded-income-bar" class="bar funded-bar"></div></div><strong id="funded-income-label">–</strong></div>
+              <div class="income-bar-row"><span>ETF-Depot</span><div class="bar-track"><div id="free-income-bar" class="bar free-bar"></div></div><strong id="free-income-label">–</strong></div>
+            </div>
+            <div class="break-even-box"><span class="break-even-icon">≈</span><div><strong>Steuerliche Gewinnschwelle</strong><span id="break-even-text">Wird berechnet …</span></div></div>
+          </article>
+        </div>
+
+        <details class="panel audit-panel" open>
+          <summary><span><p class="eyebrow">Nachvollziehbarkeit</p><strong>Jahreswerte und Rechenprotokoll</strong></span><span class="summary-caret">⌄</span></summary>
+          <div class="table-scroll"><table id="audit-table"><thead><tr><th>Jahr</th><th>Eigenbeitrag</th><th>Davon nicht gefördert</th><th>Grundzulage</th><th>Kinderzulage</th><th>Vorabpauschale</th><th>Gewinn realisiert</th><th>Freibetrag genutzt</th><th>Steuer</th><th>Depot gefördert</th><th>Depot frei</th></tr></thead><tbody></tbody></table></div>
+        </details>
+        <div class="result-footnote"><strong>So lesen Sie den Vergleich:</strong> Beide Varianten nutzen dieselbe Rendite, Kostenannahme und horizonbasierte Brutto-Entnahmeregel. Nettoauszahlungen unterscheiden sich durch die vereinfachte Steuerrechnung. Die freie ETF-Rechnung unterstellt einen thesaurierenden Fonds; die Ansparphase berücksichtigt FIFO, Vorabpauschalen und jährliche Gewinnrealisierung. Details und Grenzen stehen in den <a href="docs/tax-model.md" target="_blank" rel="noreferrer">Rechenannahmen</a>.</div>
+      </section>
+    </main>
+    <footer><span>Vorsorgeklar · lokale Szenariorechnung</span><span>Ihre Eingaben werden nur in diesem Browser gespeichert.</span></footer>
+  </div>
+
+  <template id="child-template">
+    <article class="child-card">
+      <div class="child-card-head"><div><span class="child-index">Kind</span><strong class="child-title">Zugeordnetes Kind</strong></div><button class="icon-button remove-child" type="button" aria-label="Kind entfernen">×</button></div>
+      <div class="child-fields">
+        <label class="field">Name oder Kürzel<input class="child-name" type="text" maxlength="40" placeholder="Kind"></label>
+        <label class="field">Geburtsdatum<input class="child-birth" type="date"></label>
+        <div class="field computed-field"><span>Alter heute</span><strong class="child-age">–</strong><small>am heutigen Datum</small></div>
+        <label class="field">Kindergeld voraussichtlich bis einschließlich<input class="child-end-year" type="number" min="2026" max="2120" step="1"></label>
+      </div>
+      <p class="child-eligibility"></p>
+    </article>
+  </template>
+</body>
+</html>

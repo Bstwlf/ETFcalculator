@@ -1,0 +1,9 @@
+{
+  "name": "etf-vorsorge-simulator",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Lokaler Vergleich eines geförderten Altersvorsorgedepots mit einem freien ETF-Depot",
+  "scripts": {
+    "test": "node --test tests/*.test.cjs"
+  }
+}
