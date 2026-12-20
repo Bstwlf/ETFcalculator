@@ -22,6 +22,7 @@
     solidaritySurcharge: 0.055,
     defaultBasisRate: 0.032
   });
+  const MAX_MONTHLY_CONTRIBUTION = 10000;
 
   const roundMoney = (value) => Math.round((Number(value) + Number.EPSILON) * 100) / 100;
   const clamp = (value, min, max) => Math.min(max, Math.max(min, Number(value) || 0));
@@ -219,7 +220,7 @@
     const retirementDate = profile.retirementDate || dateAtAge(birthDate, retirementAge);
     const endAge = Math.max(retirementAge + 1, clamp(input.endAge ?? 90, 60, 110));
     const endDate = dateAtAge(birthDate, endAge);
-    const monthlyContribution = clamp(input.monthlyContribution ?? 150, 0, LAW.maxAnnualProductContribution / 12);
+    const monthlyContribution = clamp(input.monthlyContribution ?? 150, 0, MAX_MONTHLY_CONTRIBUTION);
     const annualGrossReturn = clamp(input.annualGrossReturn ?? 0.05, -0.5, 1);
     const annualCost = clamp(input.annualCost ?? 0.0025, 0, 0.5);
     const personalRetirementTax = clamp(input.personalRetirementTax ?? 0.25, 0, 1);
@@ -236,6 +237,10 @@
       assigned: c.assigned !== false,
       eligible: c.eligible !== false
     })) : [];
+    const basisRates = {};
+    for (const [year, rate] of Object.entries(input.basisRates || {})) {
+      if (Number.isFinite(Number(rate))) basisRates[year] = clamp(rate, 0, 1);
+    }
     return {
       today: now,
       profile: { ...profile, name: profile.name || "Mein Vorsorgeprofil", birthDate, retirementAge, retirementDate },
@@ -248,8 +253,8 @@
       availableAllowance,
       equityExemption: fundType === "equity" ? equityExemption : 0,
       fundTaxRate,
-      basisRates: input.basisRates || {},
-      basisRateDefault: clamp(input.basisRateDefault ?? LAW.defaultBasisRate, 0, 1),
+      basisRates,
+      futureBasisRate: clamp(input.futureBasisRate ?? input.basisRateDefault ?? LAW.defaultBasisRate, 0, 1),
       directEligibility: input.directEligibility !== false,
       entrantBonusAvailable: Boolean(input.entrantBonusAvailable),
       entrantBonusUsed: Boolean(input.entrantBonusUsed),
@@ -260,11 +265,17 @@
   }
 
   function yearBasisRate(scenario, year) {
-    const rate = Number(scenario.basisRates[year]);
-    return Number.isFinite(rate) ? clamp(rate, 0, 1) : scenario.basisRateDefault;
+    if (Object.prototype.hasOwnProperty.call(scenario.basisRates, year)) {
+      return scenario.basisRates[year];
+    }
+    return scenario.futureBasisRate;
   }
 
   function calculateScenario(input) {
+    const rawContribution = Number((input || {}).monthlyContribution ?? 150);
+    if (!Number.isFinite(rawContribution) || rawContribution < 0 || rawContribution > MAX_MONTHLY_CONTRIBUTION) {
+      return { valid: false, error: `Die monatliche Sparrate muss zwischen 0 € und ${MAX_MONTHLY_CONTRIBUTION.toLocaleString("de-DE")} € liegen.` };
+    }
     const s = normalizeScenario(input || {});
     const simulationStartDate = firstFullMonthStart(s.today);
     const totalMonths = monthsBetween(simulationStartDate, s.endDate);
@@ -295,6 +306,8 @@
     let grossWithdrawalYtd = 0;
     let realizedTaxableYtd = 0;
     let yearOwn = 0;
+    let yearFreeOwn = 0;
+    let yearExcludedSurplus = 0;
     let yearEligibleOwn = 0;
     let yearGrant = 0;
     let yearVpaGross = 0;
@@ -304,6 +317,8 @@
     let yearRows = [];
     let monthlyRows = [];
     let savingsGrossTaxAdvantage = 0;
+    let freeOwnTotal = 0;
+    let excludedSurplusTotal = 0;
     let entryBonusWasPaid = s.entrantBonusUsed;
     let retirementValues = null;
     let scheduledFunded = null;
@@ -327,6 +342,8 @@
       grossWithdrawalYtd = 0;
       realizedTaxableYtd = 0;
       yearOwn = 0;
+      yearFreeOwn = 0;
+      yearExcludedSurplus = 0;
       yearEligibleOwn = 0;
       yearGrant = 0;
       yearVpaGross = 0;
@@ -350,20 +367,35 @@
 
       const priceAtMonthOpen = price;
       if (saving) {
-        const contribution = s.monthlyContribution;
-        if (contribution > 0) {
-          const shares = contribution / priceAtMonthOpen;
+        const freeContribution = s.monthlyContribution;
+        const fundedContribution = Math.min(freeContribution, LAW.maxAnnualProductContribution / 12);
+        const excludedSurplus = freeContribution - fundedContribution;
+        if (freeContribution > 0) {
+          const shares = freeContribution / priceAtMonthOpen;
           lots.push({ id: lotId++, shares, unitCost: priceAtMonthOpen, vpPerShare: 0, yearRefPrice: priceAtMonthOpen, heldMonths: 12 - monthInYear, acquiredMonth: monthInYear });
           sharesBought += shares;
-          yearOwn += contribution;
-          funded.balance += contribution;
-          funded.own += contribution;
-          const eligiblePart = s.directEligibility ? Math.min(contribution, Math.max(0, LAW.basicContributionLimit - yearEligibleOwn)) : 0;
-          const unpromotedPart = contribution - eligiblePart;
+          freeOwnTotal += freeContribution;
+          yearFreeOwn += freeContribution;
+          yearOwn += fundedContribution;
+          yearExcludedSurplus += excludedSurplus;
+          excludedSurplusTotal += excludedSurplus;
+          funded.balance += fundedContribution;
+          funded.own += fundedContribution;
+          const eligiblePart = s.directEligibility ? Math.min(fundedContribution, Math.max(0, LAW.basicContributionLimit - yearEligibleOwn)) : 0;
+          const unpromotedPart = fundedContribution - eligiblePart;
           yearEligibleOwn += eligiblePart;
           funded.unpromotedBalance += unpromotedPart;
           funded.unpromotedBasis += unpromotedPart;
-          monthlyRows.push({ month: monthNumber, year: calendarYear, phase: "Ansparung", ownContribution: roundMoney(contribution), freeValue: null, fundedValue: null });
+          monthlyRows.push({
+            month: monthNumber,
+            year: calendarYear,
+            phase: "Ansparung",
+            ownContribution: roundMoney(fundedContribution),
+            freeContribution: roundMoney(freeContribution),
+            excludedSurplus: roundMoney(excludedSurplus),
+            freeValue: null,
+            fundedValue: null
+          });
         }
       }
 
@@ -413,18 +445,20 @@
 
       const atCalendarYearEnd = monthInYear === 11 || m === totalMonths - 1;
       if (atCalendarYearEnd) {
-        const heldMonthsForLot = (lot) => clamp(lot.heldMonths, 0, 12);
-        for (const lot of lots) {
-          const vpa = vpaForLot({ referencePrice: lot.yearRefPrice, closingPrice: price, basisRate: yearBasisRate(s, calendarYear), heldMonths: heldMonthsForLot(lot) });
-          lot.vpPerShare += vpa;
-          const lotVpa = vpa * lot.shares;
-          yearVpaGross += lotVpa;
-          vpaYtd += lotVpa * capitalTaxableShare;
+        if (monthInYear === 11) {
+          const heldMonthsForLot = (lot) => clamp(lot.heldMonths, 0, 12);
+          for (const lot of lots) {
+            const vpa = vpaForLot({ referencePrice: lot.yearRefPrice, closingPrice: price, basisRate: yearBasisRate(s, calendarYear), heldMonths: heldMonthsForLot(lot) });
+            lot.vpPerShare += vpa;
+            const lotVpa = vpa * lot.shares;
+            yearVpaGross += lotVpa;
+            vpaYtd += lotVpa * capitalTaxableShare;
+          }
         }
         capitalIncomeYtd += vpaYtd;
 
         let grant = { basic: 0, child: 0, youngBonus: 0, total: 0, qualifiedChildIds: [] };
-        if (yearOwn > 0) {
+        if (yearOwn > 0 && calendarYear >= 2027) {
           const yearChildren = s.children.filter((child) => childEligibleInYear(child, calendarYear));
           const annualAge = ageOnDate(s.profile.birthDate, `${calendarYear}-01-01`) ?? 0;
           grant = calculateGrant({
@@ -441,7 +475,9 @@
         }
 
         const unusedAllowance = Math.max(0, s.availableAllowance - Math.max(0, capitalIncomeYtd));
-        const harvest = harvestGains(lots, price, unusedAllowance, capitalTaxableShare);
+        const harvest = monthInYear === 11
+          ? harvestGains(lots, price, unusedAllowance, capitalTaxableShare)
+          : { realizedGross: 0, realizedTaxable: 0, harvestedShares: 0, remainingAllowance: unusedAllowance };
         yearHarvestGross += harvest.realizedGross;
         harvestedTaxableYtd += harvest.realizedTaxable;
         capitalIncomeYtd += harvest.realizedTaxable;
@@ -484,6 +520,8 @@
           funded.rows.push({
             year: calendarYear,
             ownContribution: roundMoney(yearOwn),
+            freeOwnContribution: roundMoney(yearFreeOwn),
+            excludedSurplus: roundMoney(yearExcludedSurplus),
             basicAllowance: grant.basic,
             childAllowance: grant.child,
             youngSaverBonus: grant.youngBonus,
@@ -541,7 +579,7 @@
         simulationStartDate,
         retirementDate: s.profile.retirementDate,
         endDate: s.endDate,
-        savingMonths,
+        savingMonths: savingsMonths,
         drawMonths,
         monthlyContribution: s.monthlyContribution,
         annualGrossReturn: s.annualGrossReturn,
@@ -550,11 +588,15 @@
         capitalTaxRate: s.fundTaxRate,
         availableAllowance: s.availableAllowance,
         equityExemption: s.equityExemption,
-        basisRateDefault: s.basisRateDefault,
+        basisRates: { ...s.basisRates },
+        futureBasisRate: s.futureBasisRate,
         directEligibility: s.directEligibility
       },
       summary: {
         ownContributions: totalOwn,
+        fundedOwnContributions: totalOwn,
+        freeOwnContributions: roundMoney(freeOwnTotal),
+        excludedSurplus: roundMoney(excludedSurplusTotal),
         totalAllowances: totalGrant,
         fundedRetirementValue: roundMoney(retirementValues?.funded || 0),
         freeRetirementValue: roundMoney(retirementValues?.free || 0),
@@ -625,6 +667,7 @@
 
   return {
     LAW,
+    MAX_MONTHLY_CONTRIBUTION,
     roundMoney,
     monthsBetween,
     dateAtAge,
@@ -640,6 +683,7 @@
     annuityPayment,
     fundedWithdrawalTaxBase,
     normalizeScenario,
+    yearBasisRate,
     calculateScenario
   };
 });

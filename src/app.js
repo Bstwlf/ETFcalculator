@@ -35,7 +35,8 @@
       fundType: "equity",
       fundTaxRate: 0.25 * 1.055,
       basisRates: { 2026: 0.032 },
-      basisRateDefault: 0.032,
+      futureBasisRate: 0.032,
+      householdId: makeId(),
       directEligibility: true,
       entrantBonusAvailable: false,
       entrantBonusUsed: false,
@@ -52,6 +53,8 @@
 
   function setForm(scenario) {
     state = JSON.parse(JSON.stringify(scenario));
+    state.householdId = state.householdId || makeId();
+    state.futureBasisRate = state.futureBasisRate ?? state.basisRateDefault ?? 0.032;
     const p = state.profile || {};
     setValue("profile-name", p.name || "Mein Vorsorgeprofil");
     setValue("birth-date", p.birthDate || "");
@@ -65,10 +68,12 @@
     setPair("allowance", state.availableAllowance ?? 1000);
     setValue("direct-eligibility", state.directEligibility === false ? "no" : "yes");
     setValue("fund-type", state.fundType || "equity");
-    setValue("basis-rate", ((state.basisRateDefault ?? 0.032) * 100).toFixed(2));
+    setValue("future-basis-rate", (state.futureBasisRate * 100).toFixed(2));
     setValue("entrant-bonus", state.entrantBonusAvailable ? "yes" : "no");
+    setValue("entrant-bonus-used", state.entrantBonusUsed ? "yes" : "no");
     setValue("current-marginal-rate", ((state.currentMarginalRate ?? 0.3) * 100).toFixed(0));
     $("use-tax-advantage").checked = Boolean(state.useTaxAdvantageEstimate);
+    renderBasisRateOverrides(state.basisRates || {});
     renderChildren(state.children || []);
     updateAgePreview();
   }
@@ -96,6 +101,48 @@
     });
   }
 
+  function readBasisRateOverrides() {
+    const rates = { ...(state?.basisRates || {}) };
+    document.querySelectorAll(".basis-rate-override").forEach((input) => {
+      if (input.value.trim() === "") {
+        delete rates[input.dataset.year];
+        return;
+      }
+      const rate = Number(input.value);
+      if (Number.isFinite(rate)) rates[input.dataset.year] = rate / 100;
+    });
+    return rates;
+  }
+
+  function renderBasisRateOverrides(rates) {
+    const host = $("basis-rate-overrides");
+    if (!host) return;
+    host.replaceChildren();
+    const startYear = Number(today.slice(0, 4));
+    const endDate = Engine.dateAtAge($("birth-date").value || "1988-09-01", Number($("end-age").value) || 90);
+    const endYear = Number(endDate.slice(0, 4));
+    for (let year = startYear; year <= endYear; year++) {
+      const row = document.createElement("label");
+      row.className = "basis-rate-override-row";
+      const yearLabel = document.createElement("span");
+      yearLabel.textContent = String(year);
+      const input = document.createElement("input");
+      input.className = "basis-rate-override";
+      input.type = "number";
+      input.min = "0";
+      input.max = "20";
+      input.step = "0.01";
+      input.dataset.year = String(year);
+      input.value = Object.prototype.hasOwnProperty.call(rates, year) ? (Number(rates[year]) * 100).toFixed(2) : "";
+      input.placeholder = "Zukunft";
+      input.setAttribute("aria-label", `Basiszins für ${year} in Prozent`);
+      const unit = document.createElement("span");
+      unit.textContent = "%";
+      row.append(yearLabel, input, unit);
+      host.appendChild(row);
+    }
+  }
+
   function readForm() {
     const birthDate = $("birth-date").value;
     const retirementDate = $("retirement-date").value;
@@ -108,7 +155,7 @@
         retirementDate
       },
       endAge: Number($("end-age").value) || 90,
-      monthlyContribution: Math.min(Engine.LAW.maxAnnualProductContribution / 12, Number($("monthly-contribution-number").value) || 0),
+      monthlyContribution: Number($("monthly-contribution-number").value) || 0,
       annualGrossReturn: (Number($("return-number").value) || 0) / 100,
       annualCost: (Number($("cost-number").value) || 0) / 100,
       personalRetirementTax: (Number($("retirement-tax-number").value) || 0) / 100,
@@ -116,11 +163,12 @@
       equityExemption: 0.3,
       fundType: $("fund-type").value,
       fundTaxRate: 0.25 * 1.055,
-      basisRates: state?.basisRates || { 2026: 0.032 },
-      basisRateDefault: (Number($("basis-rate").value) || 0) / 100,
+      basisRates: readBasisRateOverrides(),
+      futureBasisRate: (Number($("future-basis-rate").value) || 0) / 100,
+      householdId: state?.householdId || makeId(),
       directEligibility: $("direct-eligibility").value === "yes",
       entrantBonusAvailable: $("entrant-bonus").value === "yes",
-      entrantBonusUsed: state?.entrantBonusUsed || false,
+      entrantBonusUsed: $("entrant-bonus-used").value === "yes",
       useTaxAdvantageEstimate: $("use-tax-advantage").checked,
       currentMarginalRate: (Number($("current-marginal-rate").value) || 0) / 100,
       children: childDataFromDom()
@@ -201,21 +249,54 @@
     const scenario = readForm();
     state = scenario;
     updateAgePreview();
-    const result = Engine.calculateScenario(scenario);
-    const error = $("error-message");
-    if (!result.valid) {
-      error.hidden = false;
-      error.textContent = result.error;
+    let result;
+    try {
+      result = Engine.calculateScenario(scenario);
+    } catch (error) {
+      console.error("Szenario konnte nicht berechnet werden.", error);
+      clearResults();
+      showError("Die Berechnung ist fehlgeschlagen. Bitte prüfen Sie die Eingaben oder laden Sie die Seite neu.");
       return;
     }
-    error.hidden = true;
-    error.textContent = "";
+    const error = $("error-message");
+    if (!result.valid) {
+      clearResults();
+      showError(result.error);
+      return;
+    }
+    showError("");
     renderResults(result, scenario);
     if (markAsDraft && activeSavedId) {
       activeSavedId = "";
       renderSavedSelect();
     }
-    Storage.saveDraft(scenario, markAsDraft ? "" : activeSavedId);
+    try {
+      Storage.saveDraft(scenario, markAsDraft ? "" : activeSavedId);
+    } catch (storageError) {
+      showError(storageError.message);
+    }
+  }
+
+  function showError(message) {
+    const error = $("error-message");
+    error.hidden = !message;
+    error.textContent = message;
+  }
+
+  function clearResults() {
+    [
+      "funded-retirement-value", "free-retirement-value", "funded-net-monthly", "free-net-monthly",
+      "funded-end-value", "free-end-value", "funded-tax", "free-tax", "funded-income-label",
+      "free-income-label", "funded-excluded-surplus", "funded-own-contributions", "free-own-contributions"
+    ].forEach((id) => text(id, "–"));
+    $("funded-income-bar").style.width = "0";
+    $("free-income-bar").style.width = "0";
+    text("calculation-date", "–");
+    text("basis-rate-assumption-results", "Keine gültige Berechnung verfügbar.");
+    text("break-even-text", "Keine gültige Berechnung verfügbar.");
+    $("wealth-chart").replaceChildren();
+    $("audit-table").querySelector("tbody").replaceChildren();
+    document.querySelector(".tax-estimate-note")?.remove();
   }
 
   function renderResults(result, scenario) {
@@ -228,9 +309,17 @@
     text("free-end-value", money.format(r.freeEndValue));
     text("funded-tax", money.format(r.fundedTax));
     text("free-tax", money.format(r.freeTaxSaving + r.freeTaxDrawdown));
+    text("funded-excluded-surplus", money.format(r.excludedSurplus));
+    text("funded-own-contributions", money.format(r.fundedOwnContributions));
+    text("free-own-contributions", money.format(r.freeOwnContributions));
     text("funded-income-label", money.format(r.fundedNetMonthly));
     text("free-income-label", money.format(r.freeNetMonthly));
     $("calculation-date").textContent = new Intl.DateTimeFormat("de-DE", { dateStyle: "medium" }).format(new Date());
+    const overrides = Object.entries(scenario.basisRates || {})
+      .sort(([yearA], [yearB]) => Number(yearA) - Number(yearB))
+      .map(([year, rate]) => `${year}: ${pct.format(rate * 100)} %`)
+      .join(", ") || "keine";
+    text("basis-rate-assumption-results", `Basiszins-Annahmen: ${overrides}; Zukunftsannahme ${pct.format(scenario.futureBasisRate * 100)} % für Jahre ohne Override.`);
     const maxIncome = Math.max(1, r.fundedNetMonthly, r.freeNetMonthly);
     $("funded-income-bar").style.width = `${Math.max(1, r.fundedNetMonthly / maxIncome * 100)}%`;
     $("free-income-bar").style.width = `${Math.max(1, r.freeNetMonthly / maxIncome * 100)}%`;
@@ -321,6 +410,8 @@
       const values = [
         row.year,
         money.format(row.ownContribution || 0),
+        money.format(row.freeOwnContribution || 0),
+        money.format(row.excludedSurplus || 0),
         money.format(row.unpromotedOwnContribution || 0),
         money.format(row.basicAllowance || 0),
         money.format(row.childAllowance || 0),
@@ -346,7 +437,7 @@
   }
 
   function setInputEvents() {
-    const inputs = ["profile-name", "end-age", "direct-eligibility", "fund-type", "basis-rate", "entrant-bonus", "current-marginal-rate", "use-tax-advantage"];
+    const inputs = ["profile-name", "end-age", "direct-eligibility", "fund-type", "future-basis-rate", "entrant-bonus", "entrant-bonus-used", "current-marginal-rate", "use-tax-advantage"];
     for (const id of inputs) {
       const node = $(id);
       node.addEventListener(node.type === "checkbox" || node.tagName === "SELECT" ? "change" : "input", scheduleRecalculate);
@@ -355,6 +446,7 @@
     $("birth-date").addEventListener("change", () => {
       setValue("retirement-date", Engine.dateAtAge($("birth-date").value, Number($("retirement-age").value) || 67));
       updateAgePreview();
+      renderBasisRateOverrides(readBasisRateOverrides());
       scheduleRecalculate();
     });
     $("retirement-age").addEventListener("input", () => {
@@ -366,12 +458,24 @@
       if (age !== null) setValue("retirement-age", age);
       scheduleRecalculate();
     });
-    $("end-age").addEventListener("input", scheduleRecalculate);
+    $("end-age").addEventListener("input", () => {
+      renderBasisRateOverrides(readBasisRateOverrides());
+      scheduleRecalculate();
+    });
     $("end-age").addEventListener("change", scheduleRecalculate);
+    $("basis-rate-overrides").addEventListener("input", (event) => {
+      if (event.target.matches(".basis-rate-override")) scheduleRecalculate();
+    });
   }
 
   function renderSavedSelect() {
-    const store = Storage.readStore();
+    let store;
+    try {
+      store = Storage.readStore();
+    } catch (error) {
+      showError(error.message);
+      return;
+    }
     const select = $("saved-scenarios");
     const current = activeSavedId;
     select.replaceChildren();
@@ -400,32 +504,46 @@
 
   function setSavedScenarioEvents() {
     $("save-scenario").addEventListener("click", () => {
-      const scenario = readForm();
-      const saved = Storage.saveScenario(scenario);
-      activeSavedId = saved.item.id;
-      renderSavedSelect();
-      const button = $("save-scenario");
-      const oldText = button.textContent;
-      button.textContent = "Gespeichert ✓";
-      window.setTimeout(() => { button.textContent = oldText; }, 1400);
+      try {
+        const scenario = readForm();
+        const saved = Storage.saveScenario(scenario);
+        activeSavedId = saved.item.id;
+        renderSavedSelect();
+        const button = $("save-scenario");
+        const oldText = button.textContent;
+        button.textContent = "Gespeichert ✓";
+        window.setTimeout(() => { button.textContent = oldText; }, 1400);
+      } catch (error) {
+        showError(error.message);
+      }
     });
     $("saved-scenarios").addEventListener("change", (event) => {
       activeSavedId = event.target.value;
-      if (!activeSavedId) {
-        const draft = Storage.readStore().draft;
-        setForm(draft || makeDefaultScenario());
-      } else {
-        const loaded = Storage.loadScenario(activeSavedId);
-        if (loaded) setForm(loaded);
+      try {
+        if (!activeSavedId) {
+          const draft = Storage.readStore().draft;
+          setForm(draft || makeDefaultScenario());
+        } else {
+          const loaded = Storage.loadScenario(activeSavedId);
+          if (loaded) setForm(loaded);
+        }
+        recalculate(false);
+      } catch (error) {
+        showError(error.message);
       }
-      recalculate(false);
     });
     $("export-pdf").addEventListener("click", () => window.print());
   }
 
   function init() {
     if (!Engine || !Storage) return;
-    const store = Storage.readStore();
+    let store;
+    try {
+      store = Storage.readStore();
+    } catch (error) {
+      showError(error.message);
+      return;
+    }
     const scenario = store.draft || makeDefaultScenario();
     activeSavedId = store.activeId || "";
     setForm(scenario);

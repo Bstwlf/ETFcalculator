@@ -7,21 +7,32 @@
   const KEY = "vorsorgeklar.scenarios.v1";
 
   function readStore() {
+    let raw;
     try {
-      const value = JSON.parse(globalThis.localStorage.getItem(KEY) || "{}");
-      return { activeId: value.activeId || "", draft: value.draft || null, items: Array.isArray(value.items) ? value.items : [] };
+      raw = globalThis.localStorage.getItem(KEY);
     } catch (error) {
-      return { activeId: "", draft: null, items: [] };
+      throw new Error(`Lokale Szenarien konnten nicht gelesen werden: ${error.message}`);
     }
+    if (!raw) return { activeId: "", draft: null, items: [] };
+    let value;
+    try {
+      value = JSON.parse(raw);
+    } catch (error) {
+      throw new Error(`Lokale Szenarien enthalten ungültige Daten: ${error.message}`);
+    }
+    if (!value || typeof value !== "object" || Array.isArray(value)) {
+      throw new Error("Lokale Szenarien haben ein ungültiges Format.");
+    }
+    return { activeId: value.activeId || "", draft: value.draft || null, items: Array.isArray(value.items) ? value.items : [] };
   }
 
   function writeStore(store) {
     try {
       globalThis.localStorage.setItem(KEY, JSON.stringify(store));
-      return true;
     } catch (error) {
-      return false;
+      throw new Error(`Lokale Szenarien konnten nicht gespeichert werden: ${error.message}`);
     }
+    return true;
   }
 
   function saveDraft(scenario, activeId = "") {

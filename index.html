@@ -94,8 +94,9 @@
             <div class="assumption-list">
               <div class="assumption-row">
                 <div class="assumption-label"><label for="monthly-contribution-number">Monatliche Sparrate</label><small>Eigenbeitrag in beide Depots</small></div>
-                <div class="range-control"><input id="monthly-contribution-range" data-range-for="monthly-contribution-number" type="range" min="0" max="570" step="10"><div class="number-with-unit"><input id="monthly-contribution-number" data-number-for="monthly-contribution-range" type="number" min="0" max="570" step="10"><span>€/Monat</span></div></div>
+                <div class="range-control"><input id="monthly-contribution-range" data-range-for="monthly-contribution-number" type="range" min="0" max="10000" step="100"><div class="number-with-unit"><input id="monthly-contribution-number" data-number-for="monthly-contribution-range" type="number" min="0" max="10000" step="10"><span>€/Monat</span></div></div>
               </div>
+              <p class="contribution-limit-note">Das freie ETF-Depot erhält die volle Sparrate. Im geförderten Depot werden höchstens 6.840 € pro Jahr angesetzt; ein darüberliegender Anteil wird dort nicht investiert und separat ausgewiesen.</p>
               <div class="assumption-row">
                 <div class="assumption-label"><label for="return-number">Erwartete Bruttorendite</label><small>Nominal pro Jahr, vor Produktkosten</small></div>
                 <div class="range-control"><input id="return-range" data-range-for="return-number" type="range" min="-5" max="12" step="0.1"><div class="number-with-unit"><input id="return-number" data-number-for="return-range" type="number" min="-5" max="12" step="0.1"><span>% p.a.</span></div></div>
@@ -123,18 +124,26 @@
                 <label class="field">ETF-Typ
                   <select id="fund-type"><option value="equity">Qualifizierender Aktienfonds (30 % Teilfreistellung)</option><option value="other">Sonstiger Fonds (keine Teilfreistellung angesetzt)</option></select>
                 </label>
-                <label class="field">Basiszins Vorabpauschale (Standard)
-                  <div class="inline-control"><input id="basis-rate" type="number" min="0" max="20" step="0.01"><span>% p.a.</span></div>
-                  <small>Amtlich für 2026: 3,20 %. Künftige Werte sind unbekannt.</small>
+                <label class="field">Zukunftsannahme für Basiszins
+                  <div class="inline-control"><input id="future-basis-rate" type="number" min="0" max="20" step="0.01"><span>% p.a.</span></div>
+                  <small>Wird nur für Jahre ohne manuellen Jahres-Override verwendet. Der Startwert von 3,20 % ist eine Annahme, keine Prognose.</small>
                 </label>
                 <label class="field">Einsteigerbonus verfügbar
-                  <select id="entrant-bonus"><option value="no">Nein / nicht angesetzt</option><option value="yes">Ja, Alter bei Anspruch unter 25</option></select>
+                  <select id="entrant-bonus"><option value="no">Nein / nicht angesetzt</option><option value="yes">Ja, am Jahresanfang unter 25</option></select>
+                </label>
+                <label class="field">Einsteigerbonus bereits bezogen
+                  <select id="entrant-bonus-used"><option value="no">Nein</option><option value="yes">Ja, einmaliger Bonus wurde bereits genutzt</option></select>
                 </label>
                 <label class="field">Steuersatz für Günstigerprüfung (Schätzwert)
                   <div class="inline-control"><input id="current-marginal-rate" type="number" min="0" max="60" step="1"><span>%</span></div>
                 </label>
                 <label class="check-field field-wide"><input id="use-tax-advantage" type="checkbox"><span>Vereinfachten Schätzwert für zusätzliche Steuerentlastung separat anzeigen</span></label>
               </div>
+              <details class="basis-rate-overrides">
+                <summary>Manuelle Basiszinswerte je Kalenderjahr</summary>
+                <p class="advanced-note">Ein Jahreswert überschreibt die Zukunftsannahme nur für dieses Kalenderjahr. Der amtliche Wert für 2026 ist mit 3,20 % vorbelegt.</p>
+                <div id="basis-rate-overrides" class="basis-rate-overrides-grid"></div>
+              </details>
               <p class="advanced-note">Die Günstigerprüfung hängt vom Einkommen und der Veranlagung ab. Der Schätzwert wird nicht in das Vertragsvermögen eingerechnet.</p>
             </details>
           </section>
@@ -164,6 +173,7 @@
           <div class="calculation-stamp"><span class="live-dot"></span> Live berechnet <span id="calculation-date"></span></div>
         </div>
         <div id="error-message" class="error-message" role="alert" hidden></div>
+        <p id="basis-rate-assumption-results" class="basis-rate-result-note"></p>
         <div class="result-cards">
           <article class="result-card funded-card">
             <div class="result-card-top"><span class="model-icon funded-icon">+</span><span class="model-tag">MIT FÖRDERUNG</span></div>
@@ -173,6 +183,8 @@
             <div class="result-metric"><span>Monatliche Nettoauszahlung</span><strong id="funded-net-monthly">–</strong></div>
             <div class="result-metric"><span>Restvermögen zum Endalter</span><strong id="funded-end-value">–</strong></div>
             <div class="result-metric"><span>Steuern insgesamt</span><strong id="funded-tax">–</strong></div>
+            <div class="result-metric"><span>Sparratenüberschuss, nicht investiert</span><strong id="funded-excluded-surplus">–</strong></div>
+            <div class="result-metric"><span>Eigene Einzahlungen im Modell</span><strong id="funded-own-contributions">–</strong></div>
           </article>
           <article class="result-card free-card">
             <div class="result-card-top"><span class="model-icon free-icon">↗</span><span class="model-tag">FREI INVESTIERT</span></div>
@@ -182,6 +194,7 @@
             <div class="result-metric"><span>Monatliche Nettoauszahlung</span><strong id="free-net-monthly">–</strong></div>
             <div class="result-metric"><span>Restvermögen zum Endalter</span><strong id="free-end-value">–</strong></div>
             <div class="result-metric"><span>Steuern insgesamt</span><strong id="free-tax">–</strong></div>
+            <div class="result-metric"><span>Eigene Einzahlungen</span><strong id="free-own-contributions">–</strong></div>
           </article>
         </div>
 
@@ -202,9 +215,9 @@
 
         <details class="panel audit-panel" open>
           <summary><span><p class="eyebrow">Nachvollziehbarkeit</p><strong>Jahreswerte und Rechenprotokoll</strong></span><span class="summary-caret">⌄</span></summary>
-          <div class="table-scroll"><table id="audit-table"><thead><tr><th>Jahr</th><th>Eigenbeitrag</th><th>Davon nicht gefördert</th><th>Grundzulage</th><th>Kinderzulage</th><th>Vorabpauschale</th><th>Gewinn realisiert</th><th>Freibetrag genutzt</th><th>Steuer</th><th>Depot gefördert</th><th>Depot frei</th></tr></thead><tbody></tbody></table></div>
+          <div class="table-scroll"><table id="audit-table"><thead><tr><th>Jahr</th><th>Einzahlung gefördert</th><th>Einzahlung freies Depot</th><th>Überschuss, nicht investiert</th><th>Davon nicht gefördert</th><th>Grundzulage</th><th>Kinderzulage</th><th>Vorabpauschale</th><th>Gewinn realisiert</th><th>Freibetrag genutzt</th><th>Steuer</th><th>Depot gefördert</th><th>Depot frei</th></tr></thead><tbody></tbody></table></div>
         </details>
-        <div class="result-footnote"><strong>So lesen Sie den Vergleich:</strong> Beide Varianten nutzen dieselbe Rendite, Kostenannahme und horizonbasierte Brutto-Entnahmeregel. Nettoauszahlungen unterscheiden sich durch die vereinfachte Steuerrechnung. Die freie ETF-Rechnung unterstellt einen thesaurierenden Fonds; die Ansparphase berücksichtigt FIFO, Vorabpauschalen und jährliche Gewinnrealisierung. Details und Grenzen stehen in den <a href="docs/tax-model.md" target="_blank" rel="noreferrer">Rechenannahmen</a>.</div>
+        <div class="result-footnote"><strong>Orientierungsszenario, keine individuelle Vertrags- oder Steuerberechnung.</strong> Das freie Depot investiert die volle Sparrate; im geförderten Modell wird der Anteil oberhalb von 6.840 € jährlich nicht investiert. Die Ergebnisse sind deshalb kein Vergleich bei identischer investierter Gesamtsumme. Beide nutzen dieselbe Rendite, Kostenannahme und horizonbasierte Brutto-Entnahmeregel. Details und Grenzen stehen in den <a href="docs/tax-model.md" target="_blank" rel="noreferrer">Rechenannahmen</a>.</div>
       </section>
     </main>
     <footer><span>Vorsorgeklar · lokale Szenariorechnung</span><span>Ihre Eingaben werden nur in diesem Browser gespeichert.</span></footer>
